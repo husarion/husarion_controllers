@@ -14,6 +14,11 @@
 
 #include "low_pass_filter/low_pass_filter.hpp"
 
+#include <limits>
+#include <memory>
+#include <tuple>
+#include <vector>
+
 #include <control_toolbox/low_pass_filter.hpp>
 #include <controller_interface/chainable_controller_interface.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -57,17 +62,18 @@ controller_interface::return_type LowPassFilter::update_and_write_commands(
 
   for (size_t i = 0; i < state_interfaces_.size(); ++i) {
     low_pass_filter_->update(
-      state_interfaces_[i].get_optional<double>().value(), state_interfaces_values_[i]);
+      state_interfaces_[i].get_optional<double>().value(), filtered_values_[i]);
 
-    if (std::abs(state_interfaces_values_[i]) < params_.zero_threshold) {
-      state_interfaces_values_[i] = 0.0;
+    if (std::abs(filtered_values_[i]) < params_.zero_threshold) {
+      filtered_values_[i] = 0.0;
     }
+    std::ignore = ordered_exported_state_interfaces_[i]->set_value(filtered_values_[i]);
   }
 
   if (realtime_publisher_) {
     interface_values_msg_.header.stamp = time;
     interface_values_msg_.states.interface_names = exported_state_interface_names_;
-    interface_values_msg_.states.values = state_interfaces_values_;
+    interface_values_msg_.states.values = filtered_values_;
     realtime_publisher_->try_publish(interface_values_msg_);
   }
 
@@ -124,22 +130,27 @@ controller_interface::CallbackReturn LowPassFilter::on_deactivate(const rclcpp_l
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
-std::vector<hardware_interface::StateInterface> LowPassFilter::on_export_state_interfaces()
+std::vector<hardware_interface::StateInterface::SharedPtr>
+LowPassFilter::on_export_state_interfaces_list()
 {
-  std::vector<hardware_interface::StateInterface> state_interfaces;
-  const auto state_interfaces_size = params_.state_interface_names.size();
-  state_interfaces.reserve(state_interfaces_size);
+  std::vector<hardware_interface::StateInterface::SharedPtr> state_interfaces;
+  state_interfaces.reserve(params_.state_interface_names.size());
 
-  state_interfaces_values_.resize(state_interfaces_size, std::numeric_limits<double>::quiet_NaN());
+  filtered_values_.assign(
+    params_.state_interface_names.size(), std::numeric_limits<double>::quiet_NaN());
 
-  std::size_t index = 0;
   for (const auto & name : params_.state_interface_names) {
-    state_interfaces.push_back(hardware_interface::StateInterface(
-      std::string(this->get_node()->get_name()), name, &state_interfaces_values_[index]));
-    index++;
+    state_interfaces.push_back(
+      std::make_shared<hardware_interface::StateInterface>(get_node()->get_name(), name));
   }
 
   return state_interfaces;
+}
+
+std::vector<hardware_interface::CommandInterface::SharedPtr>
+LowPassFilter::on_export_reference_interfaces_list()
+{
+  return {};
 }
 
 }  // namespace low_pass_filter

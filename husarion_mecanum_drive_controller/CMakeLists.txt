@@ -33,6 +33,8 @@ find_package(ament_cmake REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+# on_export_*_interfaces_list() reached Jazzy in controller_interface 4.44.0
+find_package(controller_interface 4.44.0 REQUIRED)
 
 # get include dirs from control_toolbox for the custom validators
 get_target_property(TB_INCLUDE_DIRS control_toolbox::rate_limiter_parameters
