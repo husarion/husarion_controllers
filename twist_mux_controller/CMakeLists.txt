@@ -19,6 +19,8 @@ set(PACKAGE_DEPENDENCIES
 foreach(PACKAGE IN ITEMS ${PACKAGE_DEPENDENCIES})
   find_package(${PACKAGE} REQUIRED)
 endforeach()
+# on_export_*_interfaces_list() reached Jazzy in controller_interface 4.44.0
+find_package(controller_interface 4.44.0 REQUIRED)
 
 generate_parameter_library(twist_mux_controller_parameters
                            src/twist_mux_controller_parameters.yaml)
