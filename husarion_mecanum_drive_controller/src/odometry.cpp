@@ -21,46 +21,48 @@
 // Based on: https://ecam-eurobot.github.io/Tutorials/mechanical/mecanum.html
 // Author: Maciej Stępień
 
-#include "mecanum_drive_controller/odometry.hpp"
+#include <cmath>
 
-namespace mecanum_drive_controller
+#include "husarion_mecanum_drive_controller/odometry.hpp"
+
+namespace husarion_mecanum_drive_controller
 {
 Odometry::Odometry(size_t velocity_rolling_window_size)
-  : timestamp_(0.0)
-  , x_(0.0)
-  , y_(0.0)
-  , heading_(0.0)
-  , linear_x_(0.0)
-  , linear_y_(0.0)
-  , angular_(0.0)
-  , wheel_separation_x_(0.0)
-  , wheel_separation_y_(0.0)
-  , wheel_radius_(0.0)
-  , front_left_wheel_old_pos_(0.0)
-  , front_right_wheel_old_pos_(0.0)
-  , rear_left_wheel_old_pos_(0.0)
-  , rear_right_wheel_old_pos_(0.0)
-  , velocity_rolling_window_size_(velocity_rolling_window_size)
-  , linear_x_accumulator_(velocity_rolling_window_size)
-  , linear_y_accumulator_(velocity_rolling_window_size)
-  , angular_accumulator_(velocity_rolling_window_size)
+: timestamp_(0.0),
+  x_(0.0),
+  y_(0.0),
+  heading_(0.0),
+  linear_x_(0.0),
+  linear_y_(0.0),
+  angular_(0.0),
+  wheel_separation_x_(0.0),
+  wheel_separation_y_(0.0),
+  wheel_radius_(0.0),
+  front_left_wheel_old_pos_(0.0),
+  front_right_wheel_old_pos_(0.0),
+  rear_left_wheel_old_pos_(0.0),
+  rear_right_wheel_old_pos_(0.0),
+  velocity_rolling_window_size_(velocity_rolling_window_size),
+  linear_x_accumulator_(velocity_rolling_window_size),
+  linear_y_accumulator_(velocity_rolling_window_size),
+  angular_accumulator_(velocity_rolling_window_size)
 {
 }
 
-void Odometry::init(const rclcpp::Time& time)
+void Odometry::init(const rclcpp::Time & time)
 {
   // Reset accumulators and timestamp:
   resetAccumulators();
   timestamp_ = time;
 }
 
-bool Odometry::update(double front_left_pos, double front_right_pos, double rear_left_pos, double rear_right_pos,
-                      const rclcpp::Time& time)
+bool Odometry::update(
+  double front_left_pos, double front_right_pos, double rear_left_pos, double rear_right_pos,
+  const rclcpp::Time & time)
 {
   // We cannot estimate the speed with very small time intervals:
   const double dt = time.seconds() - timestamp_.seconds();
-  if (dt < 0.0001)
-  {
+  if (dt < 0.0001) {
     return false;  // Interval too small to integrate with
   }
 
@@ -82,17 +84,22 @@ bool Odometry::update(double front_left_pos, double front_right_pos, double rear
   rear_left_wheel_old_pos_ = rear_left_wheel_cur_pos;
   rear_right_wheel_old_pos_ = rear_right_wheel_cur_pos;
 
-  updateFromVelocity(front_left_wheel_est_vel, front_right_wheel_est_vel, rear_left_wheel_est_vel,
-                     rear_right_wheel_est_vel, time);
+  updateFromVelocity(
+    front_left_wheel_est_vel, front_right_wheel_est_vel, rear_left_wheel_est_vel,
+    rear_right_wheel_est_vel, time);
 
   return true;
 }
 
-bool Odometry::updateFromVelocity(double front_left_vel, double front_right_vel, double rear_left_vel,
-                                  double rear_right_vel, const rclcpp::Time& time)
+bool Odometry::updateFromVelocity(
+  double front_left_vel, double front_right_vel, double rear_left_vel, double rear_right_vel,
+  const rclcpp::Time & time)
 {
   const double dt = time.seconds() - timestamp_.seconds();
-
+  if (dt < 0.0001) {
+    return false;  // Interval too small to integrate with
+  }
+  // Compute linear and angular diff:
   const double linear_x = (front_left_vel + front_right_vel + rear_left_vel + rear_right_vel) / 4.;
   const double linear_y = (-front_left_vel + front_right_vel + rear_left_vel - rear_right_vel) / 4.;
   const double angular = (-front_left_vel + front_right_vel - rear_left_vel + rear_right_vel) /
@@ -115,7 +122,8 @@ bool Odometry::updateFromVelocity(double front_left_vel, double front_right_vel,
   return true;
 }
 
-void Odometry::updateOpenLoop(double linear_x, double linear_y, double angular, const rclcpp::Time& time)
+void Odometry::updateOpenLoop(
+  double linear_x, double linear_y, double angular, const rclcpp::Time & time)
 {
   /// Save last linear and angular velocity:
   linear_x_ = linear_x;
@@ -135,7 +143,8 @@ void Odometry::resetOdometry()
   heading_ = 0.0;
 }
 
-void Odometry::setWheelParams(double wheel_separation_x, double wheel_separation_y, double wheel_radius)
+void Odometry::setWheelParams(
+  double wheel_separation_x, double wheel_separation_y, double wheel_radius)
 {
   wheel_separation_x_ = wheel_separation_x;
   wheel_separation_y_ = wheel_separation_y;
@@ -161,12 +170,9 @@ void Odometry::integrateRungeKutta2(double linear_x, double linear_y, double ang
 
 void Odometry::integrateExact(double linear_x, double linear_y, double angular)
 {
-  if (fabs(angular) < 1e-6)
-  {
+  if (fabs(angular) < 1e-6) {
     integrateRungeKutta2(linear_x, linear_y, angular);
-  }
-  else
-  {
+  } else {
     /// Exact integration (should solve problems when angular is zero):
     const double heading_old = heading_;
     const double r_x = linear_x / angular;
@@ -184,4 +190,4 @@ void Odometry::resetAccumulators()
   angular_accumulator_ = RollingMeanAccumulator(velocity_rolling_window_size_);
 }
 
-}  // namespace mecanum_drive_controller
+}  // namespace husarion_mecanum_drive_controller
