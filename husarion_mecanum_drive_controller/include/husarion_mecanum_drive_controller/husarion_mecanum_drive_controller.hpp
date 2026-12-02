@@ -85,7 +85,10 @@ public:
     const rclcpp_lifecycle::State & previous_state) override;
 
 protected:
-  std::vector<hardware_interface::CommandInterface> on_export_reference_interfaces() override;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> on_export_reference_interfaces_list()
+    override;
+  void read_reference_values();
+  void write_reference_values();
 
   struct WheelHandle
   {
@@ -152,6 +155,9 @@ protected:
   rclcpp::Time previous_publish_timestamp_{0};
 
   bool is_halted = false;
+
+  // Working copy of the exported references; kept when a reference handle is momentarily locked.
+  std::vector<double> reference_values_;
 
   bool reset();
   void halt();

@@ -23,8 +23,10 @@
 
 #include "husarion_mecanum_drive_controller/husarion_mecanum_drive_controller.hpp"
 
+#include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -116,16 +118,18 @@ controller_interface::return_type MecanumDriveController::update_reference_from_
   const auto age_of_last_command = time - last_command_msg->header.stamp;
   // Brake if cmd_vel has timeout, override the stored command
   if (age_of_last_command > cmd_vel_timeout_) {
-    reference_interfaces_[0] = 0.0;
-    reference_interfaces_[1] = 0.0;
-    reference_interfaces_[2] = 0.0;
+    reference_values_[0] = 0.0;
+    reference_values_[1] = 0.0;
+    reference_values_[2] = 0.0;
+    write_reference_values();
   } else if (
     std::isfinite(last_command_msg->twist.linear.x) &&
     std::isfinite(last_command_msg->twist.linear.y) &&
     std::isfinite(last_command_msg->twist.angular.z)) {
-    reference_interfaces_[0] = last_command_msg->twist.linear.x;
-    reference_interfaces_[1] = last_command_msg->twist.linear.y;
-    reference_interfaces_[2] = last_command_msg->twist.angular.z;
+    reference_values_[0] = last_command_msg->twist.linear.x;
+    reference_values_[1] = last_command_msg->twist.linear.y;
+    reference_values_[2] = last_command_msg->twist.angular.z;
+    write_reference_values();
   } else {
     RCLCPP_WARN_SKIPFIRST_THROTTLE(
       logger, *get_node()->get_clock(), 1000,
@@ -140,9 +144,10 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
 {
   auto logger = get_node()->get_logger();
 
-  double & linear_command_x = reference_interfaces_[0];
-  double & linear_command_y = reference_interfaces_[1];
-  double & angular_command = reference_interfaces_[2];
+  read_reference_values();
+  double & linear_command_x = reference_values_[0];
+  double & linear_command_y = reference_values_[1];
+  double & angular_command = reference_values_[2];
   if (get_lifecycle_state().id() == State::PRIMARY_STATE_INACTIVE) {
     if (!is_halted) {
       halt();
@@ -247,6 +252,8 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
 
   previous_two_commands_.pop();
   previous_two_commands_.push({linear_command_x, linear_command_y, angular_command});
+  // The limiters clamp the references in place; store that back as the old storage did.
+  write_reference_values();
 
   //    Publish limited velocity
   if (publish_limited_velocity_) {
@@ -309,7 +316,7 @@ controller_interface::CallbackReturn MecanumDriveController::on_configure(
 
   // Allocate reference interfaces if needed
   const int nr_ref_itfs = 3;
-  reference_interfaces_.resize(nr_ref_itfs, std::numeric_limits<double>::quiet_NaN());
+  reference_values_.assign(nr_ref_itfs, std::numeric_limits<double>::quiet_NaN());
 
   std::string tf_prefix;
   if (params_.tf_frame_prefix_enable) {
@@ -686,25 +693,33 @@ controller_interface::CallbackReturn MecanumDriveController::configure_wheel(
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
-std::vector<hardware_interface::CommandInterface>
-MecanumDriveController::on_export_reference_interfaces()
+std::vector<hardware_interface::CommandInterface::SharedPtr>
+MecanumDriveController::on_export_reference_interfaces_list()
 {
-  std::vector<hardware_interface::CommandInterface> reference_interfaces;
-  reference_interfaces.reserve(reference_interfaces_.size());
-
-  reference_interfaces.push_back(hardware_interface::CommandInterface(
-    get_node()->get_name() + std::string("/linear/x"), hardware_interface::HW_IF_VELOCITY,
-    &reference_interfaces_[0]));
-
-  reference_interfaces.push_back(hardware_interface::CommandInterface(
-    get_node()->get_name() + std::string("/linear/y"), hardware_interface::HW_IF_VELOCITY,
-    &reference_interfaces_[1]));
-
-  reference_interfaces.push_back(hardware_interface::CommandInterface(
-    get_node()->get_name() + std::string("/angular/z"), hardware_interface::HW_IF_VELOCITY,
-    &reference_interfaces_[2]));
+  std::vector<hardware_interface::CommandInterface::SharedPtr> reference_interfaces;
+  reference_interfaces.reserve(3);
+  for (const auto * axis : {"/linear/x", "/linear/y", "/angular/z"}) {
+    reference_interfaces.push_back(std::make_shared<hardware_interface::CommandInterface>(
+      get_node()->get_name() + std::string(axis), hardware_interface::HW_IF_VELOCITY));
+  }
 
   return reference_interfaces;
+}
+
+void MecanumDriveController::read_reference_values()
+{
+  for (std::size_t i = 0; i < reference_values_.size(); ++i) {
+    if (const auto value = ordered_exported_reference_interfaces_[i]->get_optional()) {
+      reference_values_[i] = *value;
+    }
+  }
+}
+
+void MecanumDriveController::write_reference_values()
+{
+  for (std::size_t i = 0; i < reference_values_.size(); ++i) {
+    std::ignore = ordered_exported_reference_interfaces_[i]->set_value(reference_values_[i]);
+  }
 }
 
 }  // namespace husarion_mecanum_drive_controller
