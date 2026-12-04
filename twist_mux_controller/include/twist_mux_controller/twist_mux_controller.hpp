@@ -79,7 +79,10 @@ public:
 
 protected:
   void update_reference_interfaces(const TwistStampedMsg::SharedPtr & command_msg_ptr);
-  std::vector<hardware_interface::CommandInterface> on_export_reference_interfaces() override;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> on_export_reference_interfaces_list()
+    override;
+  void read_reference_values();
+  void write_reference_values();
 
   std::string get_source_from_prefix(const std::string & prefix) const;
 
@@ -96,6 +99,9 @@ protected:
   rclcpp::Publisher<StringMsg>::SharedPtr cmd_vel_source_publisher_;
   realtime_tools::RealtimePublisher<StringMsg>::SharedPtr realtime_cmd_vel_source_publisher_;
   StringMsg cmd_vel_source_msg_;
+
+  // Working copy of the exported references; kept when a reference handle is momentarily locked.
+  std::vector<double> reference_values_;
 
 private:
   static constexpr uint kReferenceInterfacesSize = 2;

@@ -58,7 +58,10 @@ public:
     const rclcpp_lifecycle::State & previous_state) override;
 
 protected:
-  std::vector<hardware_interface::StateInterface> on_export_state_interfaces() override;
+  std::vector<hardware_interface::StateInterface::SharedPtr> on_export_state_interfaces_list()
+    override;
+  std::vector<hardware_interface::CommandInterface::SharedPtr> on_export_reference_interfaces_list()
+    override;
 
   std::shared_ptr<ParamListener> param_listener_;
   Params params_;
@@ -69,6 +72,7 @@ protected:
   DynamicInterfaceValuesMsg interface_values_msg_;
 
   std::shared_ptr<control_toolbox::LowPassFilter<double>> low_pass_filter_;
+  std::vector<double> filtered_values_;
 };
 
 }  // namespace low_pass_filter

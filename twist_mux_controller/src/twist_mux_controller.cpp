@@ -15,8 +15,10 @@
 #include "twist_mux_controller/twist_mux_controller.hpp"
 
 #include <cmath>
+#include <limits>
 #include <memory>
 #include <string>
+#include <tuple>
 #include <vector>
 
 #include <controller_interface/chainable_controller_interface.hpp>
@@ -103,15 +105,17 @@ controller_interface::return_type TwistMuxController::update_reference_from_subs
 controller_interface::return_type TwistMuxController::update_and_write_commands(
   const rclcpp::Time &, const rclcpp::Duration &)
 {
+  read_reference_values();
+
   auto result = std::vector<bool>();
 
   if (params_.holonomic) {
-    result.push_back(command_interfaces_[0].set_value(reference_interfaces_[0]));
-    result.push_back(command_interfaces_[1].set_value(reference_interfaces_[1]));
-    result.push_back(command_interfaces_[2].set_value(reference_interfaces_[2]));
+    result.push_back(command_interfaces_[0].set_value(reference_values_[0]));
+    result.push_back(command_interfaces_[1].set_value(reference_values_[1]));
+    result.push_back(command_interfaces_[2].set_value(reference_values_[2]));
   } else {
-    result.push_back(command_interfaces_[0].set_value(reference_interfaces_[0]));
-    result.push_back(command_interfaces_[1].set_value(reference_interfaces_[1]));
+    result.push_back(command_interfaces_[0].set_value(reference_values_[0]));
+    result.push_back(command_interfaces_[1].set_value(reference_values_[1]));
   }
 
   if (!std::all_of(result.begin(), result.end(), [](bool success) { return success; })) {
@@ -155,7 +159,7 @@ controller_interface::CallbackReturn TwistMuxController::on_configure(
   const rclcpp_lifecycle::State &)
 {
   const auto reference_interfaces_size = params_.holonomic ? 3 : 2;
-  reference_interfaces_.resize(reference_interfaces_size, std::numeric_limits<double>::quiet_NaN());
+  reference_values_.assign(reference_interfaces_size, std::numeric_limits<double>::quiet_NaN());
 
   // Logged because a name that no controller exports only surfaces later, as a claim failure
   // during activation, and the message there does not say where the name came from.
@@ -215,39 +219,45 @@ controller_interface::CallbackReturn TwistMuxController::on_error(const rclcpp_l
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
-std::vector<hardware_interface::CommandInterface>
-TwistMuxController::on_export_reference_interfaces()
+std::vector<hardware_interface::CommandInterface::SharedPtr>
+TwistMuxController::on_export_reference_interfaces_list()
 {
-  std::vector<hardware_interface::CommandInterface> reference_interfaces;
-  reference_interfaces.reserve(reference_interfaces_.size());
+  const std::vector<std::string> axes =
+    params_.holonomic ? std::vector<std::string>{"linear/x", "linear/y", "angular/z"}
+                      : std::vector<std::string>{"linear/x", "angular/z"};
 
-  if (params_.holonomic) {
-    reference_interfaces.push_back(hardware_interface::CommandInterface(
-      get_node()->get_name() + std::string("/linear/x"), hardware_interface::HW_IF_VELOCITY,
-      &reference_interfaces_[0]));
-    reference_interfaces.push_back(hardware_interface::CommandInterface(
-      get_node()->get_name() + std::string("/linear/y"), hardware_interface::HW_IF_VELOCITY,
-      &reference_interfaces_[1]));
-    reference_interfaces.push_back(hardware_interface::CommandInterface(
-      get_node()->get_name() + std::string("/angular/z"), hardware_interface::HW_IF_VELOCITY,
-      &reference_interfaces_[2]));
-  } else {
-    reference_interfaces.push_back(hardware_interface::CommandInterface(
-      get_node()->get_name() + std::string("/linear/x"), hardware_interface::HW_IF_VELOCITY,
-      &reference_interfaces_[0]));
-    reference_interfaces.push_back(hardware_interface::CommandInterface(
-      get_node()->get_name() + std::string("/angular/z"), hardware_interface::HW_IF_VELOCITY,
-      &reference_interfaces_[1]));
+  std::vector<hardware_interface::CommandInterface::SharedPtr> reference_interfaces;
+  reference_interfaces.reserve(axes.size());
+  for (const auto & axis : axes) {
+    reference_interfaces.push_back(std::make_shared<hardware_interface::CommandInterface>(
+      get_node()->get_name() + std::string("/") + axis, hardware_interface::HW_IF_VELOCITY));
   }
 
   return reference_interfaces;
+}
+
+void TwistMuxController::read_reference_values()
+{
+  for (std::size_t i = 0; i < reference_values_.size(); ++i) {
+    if (const auto value = ordered_exported_reference_interfaces_[i]->get_optional()) {
+      reference_values_[i] = *value;
+    }
+  }
+}
+
+void TwistMuxController::write_reference_values()
+{
+  for (std::size_t i = 0; i < reference_values_.size(); ++i) {
+    std::ignore = ordered_exported_reference_interfaces_[i]->set_value(reference_values_[i]);
+  }
 }
 
 void TwistMuxController::update_reference_interfaces(
   const TwistStampedMsg::SharedPtr & command_msg_ptr)
 {
   if (command_msg_ptr == nullptr) {
-    std::fill(reference_interfaces_.begin(), reference_interfaces_.end(), 0.0);
+    std::fill(reference_values_.begin(), reference_values_.end(), 0.0);
+    write_reference_values();
     return;
   }
 
@@ -268,7 +278,8 @@ void TwistMuxController::update_reference_interfaces(
     return;
   }
 
-  std::copy(commands.begin(), commands.end(), reference_interfaces_.begin());
+  std::copy(commands.begin(), commands.end(), reference_values_.begin());
+  write_reference_values();
 }
 
 std::string TwistMuxController::get_source_from_prefix(const std::string & prefix) const
