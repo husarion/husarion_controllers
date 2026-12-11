@@ -58,6 +58,14 @@ install(
   LIBRARY DESTINATION lib
   ARCHIVE DESTINATION lib)
 
+if(BUILD_TESTING)
+  find_package(ament_cmake_gtest REQUIRED)
+  set(TEST_ENV ROS_DOMAIN_ID=89 ROS_LOCALHOST_ONLY=1)
+  ament_add_gtest(test_twist_msg_subscriber test/test_twist_msg_subscriber.cpp
+                  ENV ${TEST_ENV})
+  target_link_libraries(test_twist_msg_subscriber twist_mux_controller)
+endif()
+
 ament_export_targets(export_${PROJECT_NAME} HAS_LIBRARY_TARGET)
 ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
 ament_package()
