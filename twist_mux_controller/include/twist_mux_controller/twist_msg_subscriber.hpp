@@ -54,18 +54,20 @@ public:
     }
   }
 
+  // Age is measured from local receipt, not header.stamp: a publisher whose clock runs ahead
+  // would otherwise keep its last command alive past the timeout.
   bool timeout(const rclcpp::Time & time)
   {
-    const auto msg_ptr = received_msg_ptr_.readFromRT()->get();
+    const auto * received = received_.readFromRT();
 
-    if (msg_ptr == nullptr) {
+    if (received->msg == nullptr) {
       return true;
     }
 
-    return (time - msg_ptr->header.stamp) >= cmd_vel_timeout_;
+    return (time - received->time) >= cmd_vel_timeout_;
   }
 
-  TwistStampedMsg::SharedPtr get_velocity_command() { return *(received_msg_ptr_.readFromRT()); }
+  TwistStampedMsg::SharedPtr get_velocity_command() { return received_.readFromRT()->msg; }
 
   std::string get_source_type() const { return source_type_; }
 
@@ -111,7 +113,7 @@ protected:
         }
       }
 
-      received_msg_ptr_.writeFromNonRT(msg);
+      received_.writeFromNonRT(ReceivedCommand{msg, node->now()});
     }
   }
 
@@ -122,7 +124,14 @@ protected:
   const std::uint8_t priority_;
 
   rclcpp::Subscription<TwistStampedMsg>::SharedPtr subscriber_;
-  realtime_tools::RealtimeBuffer<TwistStampedMsg::SharedPtr> received_msg_ptr_{nullptr};
+  struct ReceivedCommand
+  {
+    TwistStampedMsg::SharedPtr msg;
+    rclcpp::Time time;
+  };
+
+  realtime_tools::RealtimeBuffer<ReceivedCommand> received_{
+    ReceivedCommand{nullptr, rclcpp::Time(0, 0, RCL_ROS_TIME)}};
 };
 
 }  // namespace twist_mux_controller
