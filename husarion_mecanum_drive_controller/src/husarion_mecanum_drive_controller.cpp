@@ -244,10 +244,14 @@ controller_interface::return_type MecanumDriveController::update_and_write_comma
   double & last_angular = previous_two_commands_.back()[2];
   double & second_to_last_angular = previous_two_commands_.front()[2];
 
+  // Before the ramps, so that they lead to a command with the requested direction.
+  limit_linear_speed(linear_command_x, linear_command_y, params_.linear.max_velocity);
   limiter_linear_x_->limit(
     linear_command_x, last_linear_x, second_to_last_linear_x, period.seconds());
   limiter_linear_y_->limit(
     linear_command_y, last_linear_y, second_to_last_linear_y, period.seconds());
+  // Separate ramps can overshoot the limit while the direction changes.
+  limit_linear_speed(linear_command_x, linear_command_y, params_.linear.max_velocity);
   limiter_angular_->limit(angular_command, last_angular, second_to_last_angular, period.seconds());
 
   previous_two_commands_.pop();
