@@ -23,12 +23,28 @@
 #ifndef HUSARION_MECANUM_DRIVE_CONTROLLER__SPEED_LIMITER_HPP_
 #define HUSARION_MECANUM_DRIVE_CONTROLLER__SPEED_LIMITER_HPP_
 
+#include <cmath>
 #include <limits>
 
 #include "control_toolbox/rate_limiter.hpp"
 
 namespace husarion_mecanum_drive_controller
 {
+/**
+ * \brief Scale x and y together so that the resultant speed stays within the limit
+ * \param [in, out] x Linear velocity along x [m/s]
+ * \param [in, out] y Linear velocity along y [m/s]
+ * \param [in] max_speed Maximum resultant speed [m/s], NAN disables the limit
+ */
+inline void limit_linear_speed(double & x, double & y, double max_speed)
+{
+  const double speed = std::hypot(x, y);
+  if (speed > max_speed) {
+    x *= max_speed / speed;
+    y *= max_speed / speed;
+  }
+}
+
 class SpeedLimiter
 {
 public:

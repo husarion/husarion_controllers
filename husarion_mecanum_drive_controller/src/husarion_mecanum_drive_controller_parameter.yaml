@@ -136,6 +136,14 @@ husarion_mecanum_drive_controller:
     description: "Publishing rate (Hz) of the odometry and TF messages.",
   }
   linear:
+    max_velocity: {
+      type: double,
+      default_value: .NAN,
+      description: "Maximum speed of the robot in any direction [m/s]. Scales ``x`` and ``y`` together, so the driving direction is kept. The per-axis limits still apply. ``.NAN`` disables it.",
+      validation: {
+        "control_filters::gt_eq_or_nan<>": [0.0]
+      }
+    }
     x:
       has_velocity_limits: {
         type: bool,
