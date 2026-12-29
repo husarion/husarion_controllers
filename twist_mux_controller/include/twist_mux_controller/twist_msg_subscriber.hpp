@@ -15,6 +15,7 @@
 #ifndef TWIST_MUX_CONTROLLER_TWIST_MSG_SUBSCRIBER
 #define TWIST_MUX_CONTROLLER_TWIST_MSG_SUBSCRIBER
 
+#include <atomic>
 #include <chrono>
 #include <functional>
 #include <memory>
@@ -34,6 +35,14 @@ using TwistStampedMsg = geometry_msgs::msg::TwistStamped;
 class TwistMsgSubscriber
 {
 public:
+  // Steady, because the ROS time jumps when the robot synchronises its clock after boot.
+  using SteadyClock = std::chrono::steady_clock;
+  using SteadyTime = SteadyClock::time_point;
+
+  // Longer than the 3 s between Fast DDS announcements, so a source that is already sending is
+  // discovered before its silence counts.
+  static constexpr std::chrono::seconds kStartSilence{5};
+
   TwistMsgSubscriber(
     rclcpp_lifecycle::LifecycleNode::SharedPtr node, const std::string & topic_name,
     const std::string & source_type, const float timeout = 0.5, const std::uint8_t priority = 0)
@@ -67,6 +76,16 @@ public:
     return (time - received->time) >= cmd_vel_timeout_;
   }
 
+  // Refuses this source until it sends a zero velocity or stays silent for kStartSilence. Without
+  // it a command that was already being sent would move the robot as soon as its computer is back.
+  void lock_until_idle(const SteadyTime now = SteadyClock::now())
+  {
+    last_activity_ = now;
+    locked_ = true;
+  }
+
+  bool is_locked() const { return locked_; }
+
   TwistStampedMsg::SharedPtr get_velocity_command() { return received_.readFromRT()->msg; }
 
   std::string get_source_type() const { return source_type_; }
@@ -76,6 +95,9 @@ public:
 protected:
   void velocity_command_callback(const TwistStampedMsg::SharedPtr msg)
   {
+    // Before the stamp checks: a source whose messages are rejected is still sending.
+    update_lock(*msg, SteadyClock::now());
+
     if (auto node = node_.lock()) {
       if ((msg->header.stamp.sec == 0) && (msg->header.stamp.nanosec == 0)) {
         RCLCPP_WARN_ONCE(
@@ -117,11 +139,24 @@ protected:
     }
   }
 
+  void update_lock(const TwistStampedMsg & msg, const SteadyTime now)
+  {
+    const auto & twist = msg.twist;
+    const bool is_zero = twist.linear.x == 0.0 && twist.linear.y == 0.0 && twist.angular.z == 0.0;
+    if (is_zero || now - last_activity_.load() >= kStartSilence) {
+      locked_ = false;
+    }
+    last_activity_ = now;
+  }
+
   std::weak_ptr<rclcpp_lifecycle::LifecycleNode> node_;
 
   const std::string source_type_;
   const rclcpp::Duration cmd_vel_timeout_;
   const std::uint8_t priority_;
+
+  std::atomic<bool> locked_{false};
+  std::atomic<SteadyTime> last_activity_{SteadyTime()};
 
   rclcpp::Subscription<TwistStampedMsg>::SharedPtr subscriber_;
   struct ReceivedCommand

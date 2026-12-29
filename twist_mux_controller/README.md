@@ -3,6 +3,12 @@
 
 The `TwistMuxController` is a ROS 2 chainable controller designed to process velocity commands from multiple sources and forward them to hardware interfaces or other chainable controllers. The controllers support mobile platform controllers with holonomic and non-holonomic drive type.
 
+## Start lock
+
+After activation every input is refused until it sends a zero velocity or stays silent for 5 s. A command that was already being sent, such as a held gamepad stick or a program on another computer, therefore does not move the robot when its driver restarts. While the refused input has the highest priority, the output is zero and a warning names it.
+
+An input that shows up on the network only after those 5 s cannot be told from a new command and is accepted.
+
 ## Publishers
 
 - `~/source` [*std_msgs/msg/String*]: Publishes the source of the active velocity command. The source name corresponds to the key names in the `cmd_vel_inputs` parameter.

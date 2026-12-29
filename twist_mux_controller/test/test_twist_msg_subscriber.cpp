@@ -101,6 +101,92 @@ TEST_F(TestTwistMsgSubscriber, StaleStampIsRejected)
   EXPECT_TRUE(subscriber_->timeout(node_->now()));
 }
 
+class LockedSubscriber : public TwistMsgSubscriber
+{
+public:
+  using TwistMsgSubscriber::TwistMsgSubscriber;
+
+  void Receive(const double linear_x, const SteadyTime now)
+  {
+    TwistStampedMsg msg;
+    msg.twist.linear.x = linear_x;
+    update_lock(msg, now);
+  }
+};
+
+class TestStartLock : public TestTwistMsgSubscriber
+{
+protected:
+  void SetUp() override
+  {
+    TestTwistMsgSubscriber::SetUp();
+    locked_ = std::make_unique<LockedSubscriber>(node_, "other/cmd_vel", "test", kTimeout, 1);
+    locked_->lock_until_idle(start_);
+  }
+
+  LockedSubscriber::SteadyTime After(const double seconds) const
+  {
+    return start_ + std::chrono::milliseconds(static_cast<int>(seconds * 1000));
+  }
+
+  const LockedSubscriber::SteadyTime start_ = LockedSubscriber::SteadyClock::now();
+  std::unique_ptr<LockedSubscriber> locked_;
+};
+
+TEST_F(TestStartLock, CommandAlreadyBeingSentStaysRefused)
+{
+  for (double t = 0.05; t < 30.0; t += 0.05) {
+    locked_->Receive(0.3, After(t));
+    ASSERT_TRUE(locked_->is_locked()) << "after " << t << " s";
+  }
+}
+
+TEST_F(TestStartLock, LateDiscoveryOrShortGapDoesNotUnlock)
+{
+  locked_->Receive(0.3, After(4.9));
+  EXPECT_TRUE(locked_->is_locked());
+  locked_->Receive(0.3, After(9.7));
+  EXPECT_TRUE(locked_->is_locked());
+}
+
+TEST_F(TestStartLock, ZeroCommandUnlocks)
+{
+  locked_->Receive(0.3, After(0.1));
+  locked_->Receive(0.0, After(0.2));
+  EXPECT_FALSE(locked_->is_locked());
+  locked_->Receive(0.3, After(0.3));
+  EXPECT_FALSE(locked_->is_locked());
+}
+
+TEST_F(TestStartLock, FirstCommandAfterSilenceIsAccepted)
+{
+  locked_->Receive(0.3, After(5.0));
+  EXPECT_FALSE(locked_->is_locked());
+}
+
+TEST_F(TestStartLock, SilenceAfterCommandsUnlocks)
+{
+  locked_->Receive(0.3, After(1.0));
+  locked_->Receive(0.3, After(6.0));
+  EXPECT_FALSE(locked_->is_locked());
+}
+
+TEST_F(TestStartLock, LocksAgainOnNextActivation)
+{
+  locked_->Receive(0.0, After(1.0));
+  locked_->lock_until_idle(After(2.0));
+  locked_->Receive(0.3, After(2.1));
+  EXPECT_TRUE(locked_->is_locked());
+}
+
+TEST_F(TestTwistMsgSubscriber, RejectedMessageCountsAsActivity)
+{
+  subscriber_->lock_until_idle(TwistMsgSubscriber::SteadyClock::now() - std::chrono::seconds(4));
+  EXPECT_FALSE(PublishAndWait(node_->now() - rclcpp::Duration::from_seconds(2.0 * kTimeout)));
+  ASSERT_TRUE(PublishAndWait(node_->now()));
+  EXPECT_TRUE(subscriber_->is_locked());
+}
+
 int main(int argc, char ** argv)
 {
   ::testing::InitGoogleTest(&argc, argv);
