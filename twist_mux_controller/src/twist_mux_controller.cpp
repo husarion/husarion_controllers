@@ -81,12 +81,26 @@ controller_interface::return_type TwistMuxController::update_reference_from_subs
   // TODO: Add a bit more logic that checks if multiple topics are being published at the same time
   // and sends a warning if so.
   std::uint8_t highest_priority = 0;
+  bool locked = false;
   for (auto subscriber : cmd_vel_subscribers_) {
     if (subscriber->get_priority() >= highest_priority && !subscriber->timeout(time)) {
       command_msg_ptr = subscriber->get_velocity_command();
       source = subscriber->get_source_type();
       highest_priority = subscriber->get_priority();
+      locked = subscriber->is_locked();
     }
+  }
+
+  // The locked source keeps its priority: letting a lower one through would move the robot while
+  // somebody is trying to take over.
+  if (locked) {
+    RCLCPP_WARN_THROTTLE(
+      get_node()->get_logger(), *get_node()->get_clock(), 5000,
+      "Ignoring '%s' commands: they were already being sent when the controller started. Send a "
+      "zero velocity or stop sending for %ld s.",
+      source.c_str(), static_cast<long>(TwistMsgSubscriber::kStartSilence.count()));
+    command_msg_ptr = nullptr;
+    source = kSourceNotPublished;
   }
 
   update_reference_interfaces(command_msg_ptr);
@@ -200,6 +214,9 @@ controller_interface::CallbackReturn TwistMuxController::on_configure(
 controller_interface::CallbackReturn TwistMuxController::on_activate(
   const rclcpp_lifecycle::State &)
 {
+  for (const auto & subscriber : cmd_vel_subscribers_) {
+    subscriber->lock_until_idle();
+  }
   return controller_interface::CallbackReturn::SUCCESS;
 }
 
